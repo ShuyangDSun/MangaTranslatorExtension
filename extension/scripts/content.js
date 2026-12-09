@@ -1,7 +1,30 @@
 const scannedSources = new Set();
 
 async function sendToBackend(src) {
-  
+  try {
+    console.log("SENDING MESSAGE!")
+    const result = await chrome.runtime.sendMessage({
+      type: "translate-image",
+      src,
+      config: {
+        translator: {
+          translator: "sugoi",
+          target_lang: "ENG",
+        },
+      },
+    });
+    console.log("HERE?")
+
+    if (!result?.ok) {
+      throw new Error(result?.error || "Unknown translation error");
+    }
+    console.log("TRANSLATED IMAGE")
+
+    img.dataset.originalSrc = src;
+    img.src = result.dataUrl;
+  } catch (e) {
+    console.log('Failed to fetch data:', e);
+  }
 }
 
 function inspectImage(img) {
@@ -25,6 +48,7 @@ function inspectImage(img) {
   }
 
   scannedSources.add(src);
+  void sendToBackend(src);
 }
 
 function scanImages() {
@@ -45,8 +69,8 @@ const observer = new MutationObserver(mutations => {
 
       if (node.matches("img")) {
         inspectImage(node);
-      } else if (target instanceof HTMLSourceElement) {
-        const img = target.closest("picture")?.querySelector("img");
+      } else if (node instanceof HTMLSourceElement) {
+        const img = node.closest("picture")?.querySelector("img");
     
         if (img) {
           inspectImage(img);

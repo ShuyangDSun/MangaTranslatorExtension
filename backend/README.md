@@ -1,1 +1,0 @@
-Type `uv run fastapi dev main.py` to run backend.
