@@ -1,4 +1,3 @@
-const scannedSources = new Set();
 const translatedImages = new Map();
 let translationEnabled = false;
 
@@ -43,7 +42,8 @@ async function sendToBackend(src) {
 function inspectImage(img) {
   if (
     !translationEnabled ||
-    !(img instanceof HTMLImageElement)
+    !(img instanceof HTMLImageElement) ||
+    img.isTranslated
   ) {
     return;
   }
@@ -53,40 +53,36 @@ function inspectImage(img) {
     return;
   }
 
+  const src = img.currentSrc || img.src;
+
+  if (!src || img.naturalWidth < 300 || img.naturalHeight < 300) {
+    return;
+  }
+
   // if the img is already translated then just use that
-  if (translatedImages.has(img)) {
-    const translatedSrc = translatedImages.get(img);
+  if (translatedImages.has(src)) {
+    const translatedSrc = translatedImages.get(src);
 
     if (img.src !== translatedSrc) {
+      img.dataset.originalSrc = src;
       img.src = translatedSrc;
+      img.isTranslated = true;
     }
 
     return;
   }
 
-  const src = img.currentSrc || img.src;
-
-  if (!src || scannedSources.has(src)) {
-    return;
-  }
-
-  if (img.naturalWidth < 300 || img.naturalHeight < 300) {
-    return;
-  }
-
-  scannedSources.add(src);
   sendToBackend(src).then(dataUrl => {
     if (
-      !dataUrl ||
-      !translationEnabled ||
-      !img.isConnected
+      !dataUrl
     ) {
       return;
     }
 
     img.dataset.originalSrc = src;
     img.src = dataUrl;
-    translatedImages.set(img, dataUrl);
+    img.isTranslated = true;
+    translatedImages.set(src, dataUrl);
   });
 }
 
@@ -97,12 +93,15 @@ function scanImages(root = document) {
 
 // Return images back to original state when extension is turned off
 function restoreImages() {
-  for (const img of translatedImages.keys()) {
-    if (img.dataset.originalSrc) {
+  console.log("RESTORING")
+  document.querySelectorAll("img").forEach(img => {
+    console.log("HEREEE", img.dataset)
+    if (img?.dataset?.originalSrc) {
       img.src = img.dataset.originalSrc;
+      img.isTranslated = false;
     }
   }
-}
+)};
 
 // Update when images load/change
 const observer = new MutationObserver(mutations => {
