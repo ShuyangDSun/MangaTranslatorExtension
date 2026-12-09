@@ -93,9 +93,7 @@ function scanImages(root = document) {
 
 // Return images back to original state when extension is turned off
 function restoreImages() {
-  console.log("RESTORING")
   document.querySelectorAll("img").forEach(img => {
-    console.log("HEREEE", img.dataset)
     if (img?.dataset?.originalSrc) {
       img.src = img.dataset.originalSrc;
       img.isTranslated = false;
