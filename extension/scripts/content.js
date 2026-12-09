@@ -1,8 +1,11 @@
 const scannedSources = new Set();
+const translatedImages = new Set();
+let translationEnabled = false;
+let translationGeneration = 0;
 
+// send to backend to translate
 async function sendToBackend(src) {
   try {
-    console.log("SENDING MESSAGE!")
     const result = await chrome.runtime.sendMessage({
       type: "translate-image",
       src,
@@ -13,22 +16,24 @@ async function sendToBackend(src) {
         },
       },
     });
-    console.log("HERE?")
 
     if (!result?.ok) {
       throw new Error(result?.error || "Unknown translation error");
     }
-    console.log("TRANSLATED IMAGE")
 
-    img.dataset.originalSrc = src;
-    img.src = result.dataUrl;
-  } catch (e) {
-    console.log('Failed to fetch data:', e);
+    return result.dataUrl;
+  } catch (error) {
+    console.log("Failed to fetch data:", error);
   }
 }
 
+// Check if image should be sent to be translated
 function inspectImage(img) {
-  if (!(img instanceof HTMLImageElement)) {
+  if (
+    !translationEnabled ||
+    !(img instanceof HTMLImageElement) ||
+    img.dataset.translationApplied === "true"
+  ) {
     return;
   }
 
@@ -48,15 +53,57 @@ function inspectImage(img) {
   }
 
   scannedSources.add(src);
-  void sendToBackend(src);
+  const requestGeneration = translationGeneration;
+
+  sendToBackend(src).then(dataUrl => {
+    if (
+      !dataUrl ||
+      !translationEnabled ||
+      requestGeneration !== translationGeneration ||
+      !img.isConnected
+    ) {
+      return;
+    }
+
+    img.dataset.originalSrc = src;
+    img.dataset.translationApplied = "true";
+    img.src = dataUrl;
+    translatedImages.add(img);
+  });
 }
 
-function scanImages() {
-  document.querySelectorAll("img").forEach(inspectImage);
+// Scan document for all images
+function scanImages(root = document) {
+  root.querySelectorAll("img").forEach(inspectImage);
 }
 
-scanImages();
+// Return images back to original state when extension is turned off
+function restoreImages() {
+  translatedImages.forEach(img => {
+    if (img.dataset.originalSrc) {
+      img.src = img.dataset.originalSrc;
+    }
 
+    delete img.dataset.originalSrc;
+    delete img.dataset.translationApplied;
+  });
+
+  translatedImages.clear();
+  scannedSources.clear();
+}
+
+function setTranslationEnabled(enabled) {
+  translationEnabled = Boolean(enabled);
+  translationGeneration += 1;
+
+  if (translationEnabled) {
+    scanImages();
+  } else {
+    restoreImages();
+  }
+}
+
+// Update when images load/change
 const observer = new MutationObserver(mutations => {
   for (const mutation of mutations) {
     if (mutation.type === "attributes" && mutation.target instanceof HTMLImageElement) {
@@ -86,5 +133,16 @@ observer.observe(document.documentElement, {
   childList: true,
   subtree: true,
   attributes: true,
-  attributeFilter: ["src", "srcset"]
+  attributeFilter: ["src", "srcset"],
+});
+
+// Check for toggle
+chrome.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName === "local" && changes.translateImages) {
+    setTranslationEnabled(changes.translateImages.newValue);
+  }
+});
+
+chrome.storage.local.get({ translateImages: false }).then(({ translateImages }) => {
+  setTranslationEnabled(translateImages);
 });
