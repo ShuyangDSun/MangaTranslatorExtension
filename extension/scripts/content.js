@@ -1,7 +1,6 @@
 const scannedSources = new Set();
-const translatedImages = new Set();
+const translatedImages = new Map();
 let translationEnabled = false;
-let translationGeneration = 0;
 
 // send to backend to translate
 async function sendToBackend(src) {
@@ -31,14 +30,24 @@ async function sendToBackend(src) {
 function inspectImage(img) {
   if (
     !translationEnabled ||
-    !(img instanceof HTMLImageElement) ||
-    img.dataset.translationApplied === "true"
+    !(img instanceof HTMLImageElement)
   ) {
     return;
   }
 
   if (!img.complete || img.naturalWidth === 0) {
     img.addEventListener("load", () => inspectImage(img), { once: true });
+    return;
+  }
+
+  // if the img is already translated then just use that
+  if (translatedImages.has(img)) {
+    const translatedSrc = translatedImages.get(img);
+
+    if (img.src !== translatedSrc) {
+      img.src = translatedSrc;
+    }
+
     return;
   }
 
@@ -53,22 +62,18 @@ function inspectImage(img) {
   }
 
   scannedSources.add(src);
-  const requestGeneration = translationGeneration;
-
   sendToBackend(src).then(dataUrl => {
     if (
       !dataUrl ||
       !translationEnabled ||
-      requestGeneration !== translationGeneration ||
       !img.isConnected
     ) {
       return;
     }
 
     img.dataset.originalSrc = src;
-    img.dataset.translationApplied = "true";
     img.src = dataUrl;
-    translatedImages.add(img);
+    translatedImages.set(img, dataUrl);
   });
 }
 
@@ -79,27 +84,10 @@ function scanImages(root = document) {
 
 // Return images back to original state when extension is turned off
 function restoreImages() {
-  translatedImages.forEach(img => {
+  for (const img of translatedImages.keys()) {
     if (img.dataset.originalSrc) {
       img.src = img.dataset.originalSrc;
     }
-
-    delete img.dataset.originalSrc;
-    delete img.dataset.translationApplied;
-  });
-
-  translatedImages.clear();
-  scannedSources.clear();
-}
-
-function setTranslationEnabled(enabled) {
-  translationEnabled = Boolean(enabled);
-  translationGeneration += 1;
-
-  if (translationEnabled) {
-    scanImages();
-  } else {
-    restoreImages();
   }
 }
 
@@ -136,7 +124,17 @@ observer.observe(document.documentElement, {
   attributeFilter: ["src", "srcset"],
 });
 
-// Check for toggle
+// Toggle features
+function setTranslationEnabled(enabled) {
+  translationEnabled = Boolean(enabled);
+
+  if (translationEnabled) {
+    scanImages();
+  } else {
+    restoreImages();
+  }
+}
+
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes.translateImages) {
     setTranslationEnabled(changes.translateImages.newValue);
