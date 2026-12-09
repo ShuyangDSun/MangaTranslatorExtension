@@ -13,6 +13,19 @@ async function sendToBackend(src) {
           translator: "sugoi",
           target_lang: "ENG",
         },
+        render: {
+          renderer: "manga2eng",
+          alignment: "center",
+          direction: "horizontal",
+          no_hyphenation: true,
+          uppercase: false,
+          disable_font_border: false,
+        },
+        detector: {
+          detector: "ctd",
+          detection_size: 2048,
+          unclip_ratio: 2.3,
+        },
       },
     });
 
